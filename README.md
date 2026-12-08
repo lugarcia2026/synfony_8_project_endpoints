@@ -9,6 +9,36 @@ docker compose up -d --build
 docker compose exec php php bin/console doctrine:migrations:migrate --no-interaction
 ```
 
+Detener los servicios sin eliminar volúmenes ni contenedores:
+
+```bash
+docker compose stop
+```
+
+Iniciar nuevamente los servicios detenidos:
+
+```bash
+docker compose start
+```
+
+Eliminar los contenedores y la red creada por Docker Compose:
+
+```bash
+docker compose down
+```
+
+Eliminar los contenedores, la red y los datos persistidos de MySQL:
+
+```bash
+docker compose down -v
+```
+
+Consultar el estado de los servicios:
+
+```bash
+docker compose ps
+```
+
 Aplicación: `http://localhost:8080`  
 phpMyAdmin: `http://localhost:8081`
 
