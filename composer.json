@@ -7,11 +7,14 @@
         "php": ">=8.4",
         "ext-ctype": "*",
         "ext-iconv": "*",
+        "lexik/jwt-authentication-bundle": "^3.2",
         "symfony/console": "8.2.*",
         "symfony/dotenv": "8.2.*",
         "symfony/flex": "^2",
         "symfony/framework-bundle": "8.2.*",
+        "symfony/password-hasher": "8.2.*",
         "symfony/runtime": "8.2.*",
+        "symfony/security-bundle": "8.2.*",
         "symfony/yaml": "8.2.*"
     },
     "require-dev": {

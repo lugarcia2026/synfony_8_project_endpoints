@@ -132,6 +132,119 @@ Códigos de respuesta utilizados:
 - `404 Not Found`: producto inexistente.
 - `422 Unprocessable Entity`: datos inválidos.
 
+## Autenticación JWT
+
+Los endpoints de productos requieren autenticación JWT.
+
+1. Registrar un usuario:
+
+```bash
+curl -X POST http://localhost:8080/api/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@example.com","password":"password123"}'
+```
+
+2. Obtener el token:
+
+```bash
+curl -X POST http://localhost:8080/api/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@example.com","password":"password123"}'
+```
+
+La respuesta contiene `token`. Enviar el token en cada petición protegida:
+
+```text
+Authorization: Bearer <token>
+```
+
+Crear un producto con JWT:
+
+```bash
+curl -X POST http://localhost:8080/api/products \
+  -H 'Authorization: Bearer <token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Teclado JWT","description":"Creado con autenticación","price":"89.50"}'
+```
+
+Consultar productos con JWT:
+
+```bash
+curl -H 'Authorization: Bearer <token>' http://localhost:8080/api/products
+```
+
+Las peticiones sin token reciben `401 Unauthorized`.
+
+### Paso a paso para crear y renovar el token
+
+1. Registrar el usuario una sola vez:
+
+```bash
+curl -i -X POST http://localhost:8080/api/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@example.com","password":"password123"}'
+```
+
+Un resultado correcto responde con HTTP `201`.
+
+2. Solicitar el token mediante el login:
+
+```bash
+curl -s -X POST http://localhost:8080/api/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@example.com","password":"password123"}'
+```
+
+3. Guardar el token recibido en una variable de terminal:
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:8080/api/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@example.com","password":"password123"}' |
+  php -r '$data = json_decode(stream_get_contents(STDIN), true); echo $data["token"] ?? "";')
+
+printf '%s\n' "$TOKEN"
+```
+
+4. Crear un registro con el token vigente:
+
+```bash
+curl -i -X POST http://localhost:8080/api/products \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Producto renovado","description":"Creado con JWT","price":"50.25"}'
+```
+
+5. Consultar registros con el mismo token:
+
+```bash
+curl -i -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/products
+```
+
+### Renovar el token vencido
+
+El JWT tiene una fecha de expiración. Cuando caduca, Symfony devuelve HTTP `401` con un mensaje similar a `Expired JWT Token`.
+
+No se puede volver a usar el token vencido. Para renovar el acceso, ejecutar nuevamente el login con el mismo usuario:
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:8080/api/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@example.com","password":"password123"}' |
+  php -r '$data = json_decode(stream_get_contents(STDIN), true); echo $data["token"] ?? "";')
+```
+
+Después, crear nuevos registros con la nueva variable:
+
+```bash
+curl -i -X POST http://localhost:8080/api/products \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Registro nuevo","description":"Creado después de renovar el JWT","price":"75.00"}'
+```
+
+El proceso completo para cada sesión es: registrar una vez, iniciar sesión, guardar el token, usar el token y repetir el login cuando expire.
+
 ## Pruebas
 
 ```bash
