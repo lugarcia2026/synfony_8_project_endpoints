@@ -27,6 +27,12 @@ security:
                 success_handler: lexik_jwt_authentication.handler.authentication_success
                 failure_handler: lexik_jwt_authentication.handler.authentication_failure
 
+        mcp:
+            pattern: ^/mcp$
+            stateless: true
+            provider: app_user_provider
+            jwt: ~
+
         api:
             pattern: ^/api
             stateless: true
@@ -37,4 +43,5 @@ security:
     access_control:
         - { path: ^/api/register, roles: PUBLIC_ACCESS }
         - { path: ^/api/login$, roles: PUBLIC_ACCESS }
+        - { path: ^/mcp$, roles: ROLE_USER }
         - { path: ^/api, roles: ROLE_USER }

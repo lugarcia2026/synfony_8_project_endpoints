@@ -313,12 +313,40 @@ Después ejecutar las pruebas:
 
 ```bash
 docker compose exec php php bin/phpunit tests/EndpointSmokeTest.php
+docker compose exec php php bin/phpunit tests/McpLogSecurityTest.php
+docker compose exec php php bin/phpunit tests/McpEndpointTest.php
 ```
 
-Las pruebas verifican la protección JWT, la consulta de la lista y el ciclo crear/eliminar de un producto.
+Las pruebas verifican la protección JWT, la consulta de la lista, el ciclo crear/eliminar de un producto y el lector MCP de logs con sanitización y límites.
 
 Para eliminar la base de datos usada por las pruebas:
 
 ```bash
 docker compose exec php php bin/console doctrine:database:drop --env=test --force
 ```
+
+## Servidor MCP seguro para logs
+
+La aplicación expone un endpoint compatible con JSON-RPC MCP en `POST /mcp`. Requiere el mismo JWT de usuario usado por `/api`.
+
+La única tool disponible es `read_application_logs`. Lee exclusivamente `var/log/dev.log`, `var/log/test.log` y `var/log/prod.log`, nunca archivos elegidos por el agente. Limita el rango a 1440 minutos y el resultado a 100 registros. Antes de devolverlos, redacta autorizaciones, bearer tokens, JWT, contraseñas, secretos, claves API, correos e IPs.
+
+Ejemplo:
+
+```bash
+curl -i -X POST http://localhost:8080/mcp \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_application_logs","arguments":{"level":"error","minutes":60,"limit":50}}}'
+```
+
+Para descubrir las tools disponibles:
+
+```bash
+curl -i -X POST http://localhost:8080/mcp \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+```
+
+Cada invocación se registra en `var/log/mcp_audit.log` con el tool, los parámetros acotados, el estado y la dirección remota. Los registros de auditoría MCP contienen metadatos operativos y no el texto original de los logs.
