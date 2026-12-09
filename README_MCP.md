@@ -153,6 +153,7 @@ Después de las llamadas anteriores, consulta el registro MCP:
 ```bash
 docker compose exec php sh -c 'tail -n 20 var/log/mcp_audit.log'
 ```
+creas este archivo en esta ruta: var/log/mcp_audit.log
 
 Debe existir una entrada por invocación. Cada entrada debe incluir:
 
