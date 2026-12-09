@@ -1,11 +1,28 @@
-# Symfony 8 + MySQL + Docker
+# Symfony 8 + PostgreSQL + Docker
 
-API REST de ejemplo con CRUD de productos usando Symfony 8, Doctrine ORM y MySQL 8.4.
+API REST de ejemplo con CRUD de productos usando Symfony 8, Doctrine ORM y PostgreSQL 16.
 
 ## Iniciar
 
+PostgreSQL crea automáticamente la base `symfony_db` la primera vez que inicia el volumen `postgres_data`. Después hay que crear el esquema de Symfony con las migraciones:
+
 ```bash
 docker compose up -d --build
+docker compose exec php php bin/console doctrine:migrations:migrate --no-interaction
+```
+
+El comando aplica todas las migraciones pendientes de `src/Migrations/` y crea las tablas `product` y `app_user`. No es necesario ejecutar `doctrine:database:create` en una instalación nueva, porque PostgreSQL ya crea `symfony_db` desde `compose.yaml`.
+
+Si se necesita comprobar manualmente si la base existe, se puede usar:
+
+```bash
+docker compose exec php php bin/console doctrine:database:create --if-not-exists
+```
+
+Este comando no produce un error cuando la base ya existe. El mensaje `database "symfony_db" already exists` indica que la base ya fue creada. Para consultar y aplicar las migraciones, usa:
+
+```bash
+docker compose exec php php bin/console doctrine:migrations:status
 docker compose exec php php bin/console doctrine:migrations:migrate --no-interaction
 ```
 
@@ -27,7 +44,7 @@ Eliminar los contenedores y la red creada por Docker Compose:
 docker compose down
 ```
 
-Eliminar los contenedores, la red y los datos persistidos de MySQL:
+Eliminar los contenedores, la red y los datos persistidos de PostgreSQL:
 
 ```bash
 docker compose down -v
@@ -40,36 +57,35 @@ docker compose ps
 ```
 
 Aplicación: `http://localhost:8080`  
-phpMyAdmin: `http://localhost:8081`
+pgAdmin: `http://localhost:8081`
 
-Acceso a phpMyAdmin:
+Acceso a pgAdmin:
 
-- Usuario: `root`
+- Usuario: `admin@example.com`
 - Contraseña: `root`
-- Servidor: `mysql`
 
-MySQL host: `localhost:3307`
+PostgreSQL host desde el equipo: `localhost`  
+Puerto: `5432`
 
-## Conexión a MySQL
+## Conexión a PostgreSQL
 
 Parámetros para conectar desde herramientas externas:
 
-- MySQL host: `localhost`
-- Puerto: `3307`
-- Usuario: `root`
-- Contraseña: `root`
+- PostgreSQL host: `localhost`
+- Puerto: `5432`
+- Usuario: `postgres`
+- Contraseña: `postgres`
 - Base de datos: `symfony_db`
 
-También puedes usar el usuario de la aplicación:
-
-- Usuario: `symfony`
-- Contraseña: `symfony`
+El usuario administrador de PostgreSQL es `postgres` y su contraseña es `postgres`.
 
 Comando de prueba:
 
 ```bash
-mysql -h 127.0.0.1 -P 3307 -uroot -proot symfony_db
+psql -h 127.0.0.1 -p 5432 -U postgres -d symfony_db
 ```
+
+Para registrar el servidor desde pgAdmin, usa como host `postgres`, puerto `5432`, usuario `postgres`, contraseña `postgres` y base inicial `symfony_db`.
 
 ## Estructura para crear endpoints
 
@@ -80,7 +96,7 @@ src/
 ├── Controller/
 │   └── ProductController.php  # Recibe HTTP y devuelve JSON
 ├── Entity/
-│   └── Product.php            # Modelo almacenado en MySQL
+│   └── Product.php            # Modelo almacenado en PostgreSQL
 └── Migrations/
     └── Version*.php           # Cambios del esquema de la base de datos
 
@@ -111,11 +127,20 @@ final class ProductController
 }
 ```
 
-Para cambiar la estructura de MySQL, se debe crear una migración:
+Para cambiar la estructura de PostgreSQL, se debe crear una migración:
 
 ```bash
 docker compose exec php php bin/console doctrine:migrations:diff --no-interaction
 docker compose exec php php bin/console doctrine:migrations:migrate --no-interaction
+```
+
+El comando `migrations:diff` compara las entidades actuales con la estructura de PostgreSQL y genera una clase nueva en `src/Migrations/`. El comando `migrations:migrate` aplica las migraciones pendientes.
+
+Para revisar el estado de las migraciones sin modificarlas:
+
+```bash
+docker compose exec php php bin/console doctrine:migrations:status
+docker compose exec php php bin/console doctrine:migrations:list
 ```
 
 ## Endpoints
@@ -277,8 +302,23 @@ El proceso completo para cada sesión es: registrar una vez, iniciar sesión, gu
 
 ## Pruebas
 
+Las pruebas usan PostgreSQL con la base `symfony_db_test`, configurada por `dbname_suffix` en `config/packages/doctrine.yaml`. Crear la base y aplicar las migraciones una sola vez:
+
+```bash
+docker compose exec php php bin/console doctrine:database:create --env=test --if-not-exists
+docker compose exec php php bin/console doctrine:migrations:migrate --env=test --no-interaction
+```
+
+Después ejecutar las pruebas:
+
 ```bash
 docker compose exec php php bin/phpunit tests/EndpointSmokeTest.php
 ```
 
-Las pruebas verifican la consulta de la lista y el ciclo crear/eliminar de un producto.
+Las pruebas verifican la protección JWT, la consulta de la lista y el ciclo crear/eliminar de un producto.
+
+Para eliminar la base de datos usada por las pruebas:
+
+```bash
+docker compose exec php php bin/console doctrine:database:drop --env=test --force
+```

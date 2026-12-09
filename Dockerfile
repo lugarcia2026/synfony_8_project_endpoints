@@ -5,9 +5,9 @@ RUN composer install --no-dev --no-scripts --no-interaction --prefer-dist || tru
 
 FROM php:8.4-fpm-alpine
 
-RUN apk add --no-cache git icu-libs libzip \
-    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev \
-    && docker-php-ext-install pdo_mysql intl zip opcache \
+RUN apk add --no-cache git icu-libs libzip postgresql-libs \
+    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev postgresql-dev \
+    && docker-php-ext-install pdo_pgsql pgsql intl zip opcache \
     && apk del .build-deps
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
