@@ -15,83 +15,102 @@ final class ApplicationLogReader
 
     public function read(array $arguments = []): array
     {
-        $level = strtolower((string) ($arguments['level'] ?? 'all'));
-        $minutes = (int) ($arguments['minutes'] ?? 60);
-        $limit = (int) ($arguments['limit'] ?? 50);
-        $search = substr(trim((string) ($arguments['search'] ?? '')), 0, 100);
-
-        if (!in_array($level, [...self::ALLOWED_LEVELS, 'all'], true)) {
-            throw new \InvalidArgumentException('Nivel de log no válido');
-        }
-        $minutes = max(1, min($minutes, 1440));
-        $limit = max(1, min($limit, 100));
-
+        $options = $this->normalizeArguments($arguments);
         $directory = $this->logDirectory !== '' ? $this->logDirectory : dirname(__DIR__, 2) . '/var/log';
-        $cutoff = new \DateTimeImmutable(sprintf('-%d minutes', $minutes));
         $records = [];
 
         foreach (['dev.log', 'test.log', 'prod.log'] as $fileName) {
-            $path = $directory . DIRECTORY_SEPARATOR . $fileName;
-            if (!is_file($path) || !is_readable($path)) {
-                continue;
+            if (count($records) >= $options['limit']) {
+                break;
             }
 
-            $size = filesize($path);
-            if ($size === false) {
-                continue;
-            }
-
-            $handle = fopen($path, 'rb');
-            if ($handle === false) {
-                continue;
-            }
-
-            $start = max(0, $size - self::MAX_BYTES);
-            fseek($handle, $start);
-            $content = stream_get_contents($handle);
-            fclose($handle);
-
-            if (!is_string($content)) {
-                continue;
-            }
-
-            $lines = preg_split('/\R/', $content) ?: [];
-            foreach (array_reverse($lines) as $line) {
-                if (count($records) >= $limit) {
-                    break 2;
-                }
-                $line = trim($line);
-                if ($line === '') {
-                    continue;
-                }
-
-                $lineLevel = $this->extractLevel($line);
-                if ($level !== 'all' && $lineLevel !== $level) {
-                    continue;
-                }
-                if ($search !== '' && !str_contains(strtolower($line), strtolower($search))) {
-                    continue;
-                }
-
-                $timestamp = $this->extractTimestamp($line);
-                if ($timestamp !== null && $timestamp < $cutoff) {
-                    continue;
-                }
-
-                $records[] = [
-                    'source' => $fileName,
-                    'timestamp' => $timestamp?->format(DATE_ATOM),
-                    'level' => $lineLevel,
-                    'message' => $this->sanitizer->sanitize($line),
-                ];
-            }
+            $this->appendFileRecords($directory, $fileName, $options, $records);
         }
 
         return [
             'records' => $records,
             'count' => count($records),
-            'appliedLimit' => $limit,
-            'windowMinutes' => $minutes,
+            'appliedLimit' => $options['limit'],
+            'windowMinutes' => $options['minutes'],
+        ];
+    }
+
+    private function normalizeArguments(array $arguments): array
+    {
+        $level = strtolower((string) ($arguments['level'] ?? 'all'));
+        if (!in_array($level, [...self::ALLOWED_LEVELS, 'all'], true)) {
+            throw new \InvalidArgumentException('Nivel de log no válido');
+        }
+
+        $minutes = max(1, min((int) ($arguments['minutes'] ?? 60), 1440));
+
+        return [
+            'level' => $level,
+            'minutes' => $minutes,
+            'limit' => max(1, min((int) ($arguments['limit'] ?? 50), 100)),
+            'search' => substr(trim((string) ($arguments['search'] ?? '')), 0, 100),
+            'cutoff' => new \DateTimeImmutable(sprintf('-%d minutes', $minutes)),
+        ];
+    }
+
+    private function appendFileRecords(string $directory, string $fileName, array $options, array &$records): void
+    {
+        $path = $directory . DIRECTORY_SEPARATOR . $fileName;
+        if (!is_file($path) || !is_readable($path)) {
+            return;
+        }
+
+        $size = filesize($path);
+        $handle = $size === false ? false : fopen($path, 'rb');
+        if ($handle === false) {
+            return;
+        }
+
+        fseek($handle, max(0, $size - self::MAX_BYTES));
+        $content = stream_get_contents($handle);
+        fclose($handle);
+
+        if (is_string($content)) {
+            $this->appendMatchingRecords($content, $fileName, $options, $records);
+        }
+    }
+
+    private function appendMatchingRecords(string $content, string $fileName, array $options, array &$records): void
+    {
+        $lines = preg_split('/\R/', $content) ?: [];
+        foreach (array_reverse($lines) as $line) {
+            if (count($records) >= $options['limit']) {
+                return;
+            }
+
+            $record = $this->createRecord(trim($line), $fileName, $options);
+            if ($record !== null) {
+                $records[] = $record;
+            }
+        }
+    }
+
+    private function createRecord(string $line, string $fileName, array $options): ?array
+    {
+        if ($line === '') {
+            return null;
+        }
+
+        $lineLevel = $this->extractLevel($line);
+        $timestamp = $this->extractTimestamp($line);
+        if (
+            ($options['level'] !== 'all' && $lineLevel !== $options['level'])
+            || ($options['search'] !== '' && !str_contains(strtolower($line), strtolower($options['search'])))
+            || ($timestamp !== null && $timestamp < $options['cutoff'])
+        ) {
+            return null;
+        }
+
+        return [
+            'source' => $fileName,
+            'timestamp' => $timestamp?->format(DATE_ATOM),
+            'level' => $lineLevel,
+            'message' => $this->sanitizer->sanitize($line),
         ];
     }
 

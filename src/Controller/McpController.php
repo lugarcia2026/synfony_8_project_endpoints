@@ -67,42 +67,65 @@ final class McpController
 
     private function toolsCall(Request $request, string|int|null $id, mixed $params): JsonResponse
     {
-        if (!is_array($params) || !is_string($params['name'] ?? null)) {
-            $this->auditLogger->record($request, 'unknown', [], 'invalid_request');
-
-            return $this->error($id, -32602, 'Invalid params');
+        $call = $this->validateToolCall($request, $params);
+        if ($call['errorCode'] !== null) {
+            return $this->error($id, $call['errorCode'], $call['errorMessage']);
         }
 
-        $toolName = $params['name'];
-        $arguments = is_array($params['arguments'] ?? null) ? $params['arguments'] : [];
-        if (array_diff(array_keys($arguments), ['level', 'minutes', 'limit', 'search']) !== []) {
-            $this->auditLogger->record($request, $toolName, $arguments, 'invalid_params');
-
-            return $this->error($id, -32602, 'Argumentos no permitidos');
-        }
-
-        if ($toolName !== 'read_application_logs') {
-            $this->auditLogger->record($request, $toolName, $arguments, 'tool_not_found');
-
-            return $this->error($id, -32602, 'Tool not found');
-        }
+        $toolName = $call['toolName'];
+        $arguments = $call['arguments'];
 
         try {
             $data = $this->logReader->read($arguments);
-            $this->auditLogger->record($request, $toolName, $arguments, 'success');
-
-            return $this->result($id, [
-                'content' => [[
-                    'type' => 'text',
-                    'text' => json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                ]],
-                'isError' => false,
-            ]);
         } catch (\InvalidArgumentException $exception) {
             $this->auditLogger->record($request, $toolName, $arguments, 'invalid_params');
 
             return $this->error($id, -32602, $exception->getMessage());
         }
+
+        $this->auditLogger->record($request, $toolName, $arguments, 'success');
+
+        return $this->result($id, [
+            'content' => [[
+                'type' => 'text',
+                'text' => json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            ]],
+            'isError' => false,
+        ]);
+    }
+
+    private function validateToolCall(Request $request, mixed $params): array
+    {
+        $toolName = 'unknown';
+        $arguments = [];
+        $errorCode = null;
+        $errorMessage = null;
+
+        if (!is_array($params) || !is_string($params['name'] ?? null)) {
+            $this->auditLogger->record($request, 'unknown', [], 'invalid_request');
+            $errorCode = -32602;
+            $errorMessage = 'Invalid params';
+        } else {
+            $toolName = $params['name'];
+            $arguments = is_array($params['arguments'] ?? null) ? $params['arguments'] : [];
+
+            if (array_diff(array_keys($arguments), ['level', 'minutes', 'limit', 'search']) !== []) {
+                $this->auditLogger->record($request, $toolName, $arguments, 'invalid_params');
+                $errorCode = -32602;
+                $errorMessage = 'Argumentos no permitidos';
+            } elseif ($toolName !== 'read_application_logs') {
+                $this->auditLogger->record($request, $toolName, $arguments, 'tool_not_found');
+                $errorCode = -32602;
+                $errorMessage = 'Tool not found';
+            }
+        }
+
+        return [
+            'toolName' => $toolName,
+            'arguments' => $arguments,
+            'errorCode' => $errorCode,
+            'errorMessage' => $errorMessage,
+        ];
     }
 
     private function result(string|int|null $id, array $result): JsonResponse
