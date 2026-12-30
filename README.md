@@ -87,6 +87,78 @@ psql -h 127.0.0.1 -p 5432 -U postgres -d symfony_db
 
 Para registrar el servidor desde pgAdmin, usa como host `postgres`, puerto `5432`, usuario `postgres`, contraseña `postgres` y base inicial `symfony_db`.
 
+## Auditoría PostgreSQL con pgAudit y auditd
+
+pgAudit registra sentencias SQL en el log de PostgreSQL. `auditd` es una opción adicional para vigilar cambios en los archivos del volumen, pero funciona en el host Linux, no dentro de Docker Desktop para macOS.
+
+### pgAudit
+
+El servicio `postgres` construye la imagen desde `docker/postgres.Dockerfile`, que instala pgAudit para PostgreSQL 16. Compose precarga la extensión con `shared_preload_libraries=pgaudit`. En una base nueva, `docker/postgres/init/10-pgaudit.sql` crea la extensión en `symfony_db` y activa auditoría de escrituras, DDL y cambios de roles. El prefijo incluye fecha, proceso, usuario y base de datos.
+
+Reconstruir e iniciar PostgreSQL:
+
+```bash
+docker compose up -d --build postgres
+```
+
+Ver los eventos de auditoría:
+
+```bash
+docker compose logs -f postgres
+```
+
+Para probar, ejecuta una sentencia DDL y busca líneas `AUDIT:` en los logs:
+
+```bash
+docker compose exec postgres psql -U postgres -d symfony_db \
+  -c 'CREATE TABLE pgaudit_check (id integer); DROP TABLE pgaudit_check;'
+```
+
+La configuración selecciona `write,ddl,role`. Para incluir consultas de lectura, cambia el valor `pgaudit.log` en `docker/postgres/init/10-pgaudit.sql` a `read,write,ddl,role`. pgAudit no activa el registro de parámetros, pero las sentencias SQL podrían contener datos sensibles; protege y limita la retención de los logs.
+
+Los scripts de inicialización solo se ejecutan cuando PostgreSQL crea por primera vez el directorio de datos. Para aplicar pgAudit a un volumen existente, reconstruye e inicia el servicio y ejecuta:
+
+```bash
+docker compose exec postgres psql -U postgres -d symfony_db \
+  -c 'CREATE EXTENSION IF NOT EXISTS pgaudit;'
+docker compose exec postgres psql -U postgres -d symfony_db \
+  -c "ALTER SYSTEM SET pgaudit.log = 'write,ddl,role';"
+docker compose exec postgres psql -U postgres -d symfony_db \
+  -c "ALTER SYSTEM SET log_line_prefix = '%m [%p] user=%u db=%d ';"
+docker compose restart postgres
+```
+
+La extensión se crea por base de datos. Después de crear `symfony_db_test` para las pruebas, habilítala allí también:
+
+```bash
+docker compose exec postgres psql -U postgres -d symfony_db_test \
+  -c 'CREATE EXTENSION IF NOT EXISTS pgaudit;'
+```
+
+### auditd en un host Linux
+
+En Linux, instala y habilita `auditd` en el host. Obtén el punto de montaje del volumen nombrado de PostgreSQL:
+
+```bash
+docker volume ls --format '{{.Name}}' | grep '_postgres_data$'
+docker volume inspect NOMBRE_DEL_VOLUMEN --format '{{.Mountpoint}}'
+```
+
+Copia `docker/auditd/postgres.rules.example` a `/etc/audit/rules.d/postgres.rules` y reemplaza la ruta de ejemplo por el punto de montaje obtenido. Después carga y comprueba la regla:
+
+```bash
+sudo augenrules --load
+sudo auditctl -l | grep postgres-data
+```
+
+La regla `-p wa` registra escrituras y cambios de atributos del volumen. Para consultar esos eventos:
+
+```bash
+sudo ausearch -k postgres-data -i
+```
+
+Esta regla observa cambios de archivos, no las sentencias SQL. En macOS con Docker Desktop, usa pgAudit para la auditoría SQL; el archivo de reglas de `auditd` requiere un host Linux.
+
 ## Estructura para crear endpoints
 
 La API sigue esta estructura:

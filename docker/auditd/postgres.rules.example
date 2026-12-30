@@ -1,0 +1,2 @@
+# Replace PROJECT with the Docker Compose project name and confirm the mount path.
+-w /var/lib/docker/volumes/PROJECT_postgres_data/_data -p wa -k postgres-data
